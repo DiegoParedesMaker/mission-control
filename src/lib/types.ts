@@ -24,6 +24,8 @@ export interface Hero {
   xp: number;
   level: HeroLevel;
   missionsCompleted: number;
+  missionsActive: number;
+  missionsPending: number;
   streak: number;
   badges: string[];
 }
