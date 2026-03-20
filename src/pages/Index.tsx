@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { LayoutGrid, User } from 'lucide-react';
 import { MOCK_MISSIONS, buildHeroes, buildDistrictProgress } from '@/lib/data';
 import type { Mission } from '@/lib/types';
@@ -10,12 +10,31 @@ import { CSVImport } from '@/components/CSVImport';
 import { SettingsPanel } from '@/components/SettingsPanel';
 import { BottomNav } from '@/components/BottomNav';
 
+const STORAGE_KEY = 'missionControl_missions';
+
+function loadMissions(): Mission[] {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch {}
+  return MOCK_MISSIONS;
+}
+
 export default function Index() {
   const [activeTab, setActiveTab] = useState('misiones');
-  const [missions, setMissions] = useState<Mission[]>(MOCK_MISSIONS);
+  const [missions, setMissions] = useState<Mission[]>(loadMissions);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(missions));
+  }, [missions]);
 
   const handleImport = (imported: Mission[]) => {
-    setMissions(prev => [...imported, ...prev]);
+    // Replace all data with imported CSV (no mock mixing)
+    setMissions(imported);
+    setActiveTab('misiones');
   };
 
   const totalMissions = missions.length;
