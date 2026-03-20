@@ -70,51 +70,101 @@ export function buildDistrictProgress(missions: Mission[]): DistrictProgress[] {
 export function parseCSV(text: string): Mission[] {
   const lines = text.split('\n').filter(l => l.trim());
   if (lines.length < 2) return [];
-  
-  const headers = lines[0].split(',').map(h => h.trim().toLowerCase());
-  
-  const findCol = (keywords: string[]) => 
+
+  // Auto-detect delimiter: semicolon, tab, or comma
+  const firstLine = lines[0];
+  let delimiter = ',';
+  if (firstLine.split(';').length > firstLine.split(',').length) delimiter = ';';
+  if (firstLine.split('\t').length > firstLine.split(';').length) delimiter = '\t';
+
+  const splitRow = (line: string): string[] => {
+    const cols: string[] = [];
+    let current = '';
+    let inQuotes = false;
+    for (const ch of line) {
+      if (ch === '"') { inQuotes = !inQuotes; continue; }
+      if (ch === delimiter && !inQuotes) { cols.push(current.trim()); current = ''; continue; }
+      current += ch;
+    }
+    cols.push(current.trim());
+    return cols;
+  };
+
+  const headers = splitRow(lines[0]).map(h => h.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+
+  const findCol = (keywords: string[]) =>
     headers.findIndex(h => keywords.some(k => h.includes(k)));
-  
-  const titleIdx = findCol(['nombre', 'tarea', 'task', 'title', 'misión']);
-  const assigneeIdx = findCol(['asignado', 'responsable', 'assigned', 'assignee']);
-  const districtIdx = findCol(['distrito', 'proyecto', 'project', 'bucket']);
-  const priorityIdx = findCol(['prioridad', 'priority']);
-  const statusIdx = findCol(['estado', 'status', 'progreso']);
-  const startIdx = findCol(['inicio', 'start', 'fecha inicio']);
-  const dueIdx = findCol(['vencimiento', 'due', 'fecha fin', 'límite']);
-  const percentIdx = findCol(['porcentaje', 'percent', '% completado', 'completado']);
+
+  // Support both English (Planner export) and Spanish column names
+  const titleIdx = findCol(['task name', 'nombre', 'tarea', 'title', 'mision']);
+  const assigneeIdx = findCol(['assigned to', 'asignado', 'responsable', 'assignee']);
+  const districtIdx = findCol(['bucket', 'bucket name', 'distrito', 'proyecto', 'project']);
+  const priorityIdx = findCol(['priority', 'prioridad']);
+  const statusIdx = findCol(['progress', 'estado', 'status']);
+  const startIdx = findCol(['start date', 'inicio', 'fecha inicio']);
+  const dueIdx = findCol(['due date', 'vencimiento', 'fecha fin', 'limite']);
+  const percentIdx = findCol(['% complete', 'porcentaje', 'percent', '% completado', 'completado']);
+  const completedDateIdx = findCol(['completed date', 'fecha completado']);
+  const createdByIdx = findCol(['created by', 'creado por']);
 
   return lines.slice(1).map((line, i) => {
-    const cols = line.split(',').map(c => c.trim());
-    const priority = mapPriority(cols[priorityIdx] || 'media');
+    const cols = splitRow(line);
+    const rawPriority = cols[priorityIdx] || 'Medium';
+    const rawStatus = cols[statusIdx] || '';
+    const rawPercent = cols[percentIdx] || '0';
+    const priority = mapPriority(rawPriority);
+    const percent = parseInt(rawPercent.replace('%', '')) || 0;
+
+    // Planner "Progress" values: "Not started", "In progress", "Completed"
+    let status = mapStatus(rawStatus);
+    if (percent === 100 && status !== 'completada') status = 'completada';
+
+    const assignee = cols[assigneeIdx] || cols[createdByIdx] || 'Sin asignar';
+
     return {
       id: `csv-${i}`,
       title: cols[titleIdx] || `Tarea ${i + 1}`,
-      assignee: cols[assigneeIdx] || 'Sin asignar',
+      assignee,
       district: cols[districtIdx] || 'General',
       priority,
-      status: mapStatus(cols[statusIdx] || 'pendiente'),
-      startDate: cols[startIdx] || new Date().toISOString().split('T')[0],
-      dueDate: cols[dueIdx] || new Date().toISOString().split('T')[0],
-      percentComplete: parseInt(cols[percentIdx] || '0') || 0,
+      status,
+      startDate: parseDate(cols[startIdx]),
+      dueDate: parseDate(cols[dueIdx]),
+      percentComplete: percent,
       xpValue: XP_VALUES[priority],
     };
   });
 }
 
+function parseDate(val?: string): string {
+  if (!val) return new Date().toISOString().split('T')[0];
+  // Try ISO format first
+  if (/^\d{4}-\d{2}-\d{2}/.test(val)) return val.split('T')[0];
+  // Try DD/MM/YYYY or MM/DD/YYYY
+  const parts = val.split(/[\/\-\.]/);
+  if (parts.length === 3) {
+    const [a, b, c] = parts.map(Number);
+    if (c > 100) return `${c}-${String(b).padStart(2,'0')}-${String(a).padStart(2,'0')}`;
+    if (a > 100) return `${a}-${String(b).padStart(2,'0')}-${String(c).padStart(2,'0')}`;
+  }
+  // Fallback: try native Date
+  const d = new Date(val);
+  return isNaN(d.getTime()) ? new Date().toISOString().split('T')[0] : d.toISOString().split('T')[0];
+}
+
 function mapPriority(val: string): Mission['priority'] {
   const v = val.toLowerCase();
-  if (v.includes('urgent') || v.includes('críti')) return 'urgente';
-  if (v.includes('alt') || v.includes('high')) return 'alta';
-  if (v.includes('baj') || v.includes('low')) return 'baja';
+  if (v.includes('urgent') || v.includes('criti')) return 'urgente';
+  if (v.includes('important') || v.includes('high') || v.includes('alt')) return 'alta';
+  if (v.includes('low') || v.includes('baj')) return 'baja';
   return 'media';
 }
 
 function mapStatus(val: string): Mission['status'] {
   const v = val.toLowerCase();
   if (v.includes('complet') || v.includes('done') || v === '100') return 'completada';
-  if (v.includes('curso') || v.includes('progress') || v.includes('started')) return 'en_curso';
+  if (v.includes('in progress') || v.includes('curso') || v.includes('started')) return 'en_curso';
+  if (v.includes('not started')) return 'pendiente';
   if (v.includes('venc') || v.includes('overdue') || v.includes('late')) return 'vencida';
   return 'pendiente';
 }
