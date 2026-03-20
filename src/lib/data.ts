@@ -112,15 +112,18 @@ export function parseCSV(text: string): Mission[] {
     headers.findIndex(h => keywords.some(k => h.includes(k)));
 
   // Support both English (Planner export) and Spanish column names
-  const titleIdx = findCol(['task name', 'nombre', 'tarea', 'title', 'mision']);
-  const assigneeIdx = findCol(['assigned to', 'asignado', 'responsable', 'assignee']);
-  const districtIdx = findCol(['bucket', 'bucket name', 'distrito', 'proyecto', 'project']);
+  const titleIdx = findCol(['task name', 'nombre de la tarea', 'nombre', 'tarea', 'title', 'mision']);
+  const assigneeIdx = findCol(['assigned to', 'asignado a', 'asignado', 'responsable', 'assignee']);
+  // "Etiqueta" / "Labels" = nombre del proyecto; fallback a "Bucket"
+  const labelIdx = findCol(['labels', 'etiqueta', 'etiquetas', 'label']);
+  const bucketIdx = findCol(['bucket', 'bucket name', 'cubo', 'distrito', 'proyecto', 'project']);
+  const districtIdx = labelIdx >= 0 ? labelIdx : bucketIdx;
   const priorityIdx = findCol(['priority', 'prioridad']);
-  const statusIdx = findCol(['progress', 'estado', 'status']);
-  const startIdx = findCol(['start date', 'inicio', 'fecha inicio']);
-  const dueIdx = findCol(['due date', 'vencimiento', 'fecha fin', 'limite']);
-  const percentIdx = findCol(['% complete', 'porcentaje', 'percent', '% completado', 'completado']);
-  const completedDateIdx = findCol(['completed date', 'fecha completado']);
+  const statusIdx = findCol(['progress', 'progreso', 'estado', 'status']);
+  const startIdx = findCol(['start date', 'fecha de inicio', 'inicio', 'fecha inicio']);
+  const dueIdx = findCol(['due date', 'fecha de vencimiento', 'vencimiento', 'fecha fin', 'limite']);
+  const percentIdx = findCol(['% complete', '% completado', 'porcentaje', 'percent', 'completado']);
+  const completedDateIdx = findCol(['completed date', 'fecha de finalizacion', 'fecha completado']);
   const createdByIdx = findCol(['created by', 'creado por']);
 
   return lines.slice(1).map((line, i) => {
