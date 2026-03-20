@@ -15,23 +15,33 @@ export function buildHeroes(missions: Mission[]): Hero[] {
   const heroMap = new Map<string, Hero>();
   
   missions.forEach(m => {
-    if (!heroMap.has(m.assignee)) {
-      heroMap.set(m.assignee, {
-        id: m.assignee,
-        name: m.assignee,
-        avatar: m.assignee.charAt(0),
-        xp: 0,
-        level: 'Cadete',
-        missionsCompleted: 0,
-        streak: 0,
-        badges: [],
-      });
-    }
-    const hero = heroMap.get(m.assignee)!;
-    if (m.status === 'completada') {
-      hero.xp += m.xpValue;
-      hero.missionsCompleted += 1;
-    }
+    // Handle multiple assignees separated by ; or ,
+    const assignees = m.assignee.split(/[;,]/).map(a => a.trim()).filter(Boolean);
+    assignees.forEach(assignee => {
+      if (!heroMap.has(assignee)) {
+        heroMap.set(assignee, {
+          id: assignee,
+          name: assignee,
+          avatar: assignee.split(' ').map(w => w.charAt(0)).join('').slice(0, 2).toUpperCase(),
+          xp: 0,
+          level: 'Cadete',
+          missionsCompleted: 0,
+          missionsActive: 0,
+          missionsPending: 0,
+          streak: 0,
+          badges: [],
+        });
+      }
+      const hero = heroMap.get(assignee)!;
+      if (m.status === 'completada') {
+        hero.xp += m.xpValue;
+        hero.missionsCompleted += 1;
+      } else if (m.status === 'en_curso') {
+        hero.missionsActive += 1;
+      } else {
+        hero.missionsPending += 1;
+      }
+    });
   });
 
   heroMap.forEach(hero => {
@@ -41,7 +51,13 @@ export function buildHeroes(missions: Mission[]): Hero[] {
     if (hero.xp >= 100) hero.badges.push('Centurión');
   });
 
-  return Array.from(heroMap.values()).sort((a, b) => b.xp - a.xp);
+  // Sort by active+pending missions first (workload), then XP
+  return Array.from(heroMap.values()).sort((a, b) => {
+    const aActive = a.missionsActive + a.missionsPending;
+    const bActive = b.missionsActive + b.missionsPending;
+    if (bActive !== aActive) return bActive - aActive;
+    return b.xp - a.xp;
+  });
 }
 
 export function buildDistrictProgress(missions: Mission[]): DistrictProgress[] {
