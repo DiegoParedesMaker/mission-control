@@ -1,9 +1,9 @@
-import { Mission, Hero, DistrictProgress, XP_VALUES, getLevel } from './types';
+import { Mission, Hero, DistrictProgress, Project, XP_VALUES, getLevel, AEC_ROLES, HERO_BADGES } from './types';
 
 export const MOCK_MISSIONS: Mission[] = [
   { id: '1', title: 'Revisión de planos finales', assignee: 'María López', district: 'Ensenada', priority: 'urgente', status: 'en_curso', startDate: '2026-03-01', dueDate: '2026-03-22', percentComplete: 70, xpValue: 100 },
   { id: '2', title: 'Análisis de impacto ambiental', assignee: 'Carlos Ruiz', district: 'Distrito Plaza', priority: 'media', status: 'en_curso', startDate: '2026-03-05', dueDate: '2026-03-25', percentComplete: 45, xpValue: 25 },
-  { id: '3', title: 'Actualización de inventario', assignee: 'Ana Torres', district: 'Solana', priority: 'baja', status: 'pendiente', startDate: '2026-03-10', dueDate: '2026-03-30', percentComplete: 10, xpValue: 10 },
+  { id: '3', title: 'Actualización de inventario BIM', assignee: 'Ana Torres', district: 'Solana', priority: 'baja', status: 'pendiente', startDate: '2026-03-10', dueDate: '2026-03-30', percentComplete: 10, xpValue: 10 },
   { id: '4', title: 'Modelación de urbanismo', assignee: 'María López', district: 'Fontanar', priority: 'alta', status: 'completada', startDate: '2026-02-15', dueDate: '2026-03-15', percentComplete: 100, xpValue: 50 },
   { id: '5', title: 'Coordinar diseño estructural', assignee: 'Luis Herrera', district: 'Bantue', priority: 'urgente', status: 'en_curso', startDate: '2026-03-01', dueDate: '2026-03-20', percentComplete: 62, xpValue: 100 },
   { id: '6', title: 'Estudio topográfico zona norte', assignee: 'Carlos Ruiz', district: 'Distrito Plaza', priority: 'alta', status: 'completada', startDate: '2026-02-20', dueDate: '2026-03-10', percentComplete: 100, xpValue: 50 },
@@ -15,14 +15,15 @@ export function buildHeroes(missions: Mission[]): Hero[] {
   const heroMap = new Map<string, Hero>();
   
   missions.forEach(m => {
-    // Handle multiple assignees separated by ; or ,
     const assignees = m.assignee.split(/[;,]/).map(a => a.trim()).filter(Boolean);
-    assignees.forEach(assignee => {
+    assignees.forEach((assignee, idx) => {
       if (!heroMap.has(assignee)) {
+        const roleIndex = heroMap.size % AEC_ROLES.length;
         heroMap.set(assignee, {
           id: assignee,
           name: assignee,
           avatar: assignee.split(' ').map(w => w.charAt(0)).join('').slice(0, 2).toUpperCase(),
+          role: AEC_ROLES[roleIndex],
           xp: 0,
           level: 'Cadete',
           missionsCompleted: 0,
@@ -47,11 +48,12 @@ export function buildHeroes(missions: Mission[]): Hero[] {
   heroMap.forEach(hero => {
     hero.level = getLevel(hero.xp);
     hero.streak = Math.floor(Math.random() * 5) + 1;
-    if (hero.missionsCompleted >= 3) hero.badges.push('Racha de 3');
-    if (hero.xp >= 100) hero.badges.push('Centurión');
+    if (hero.missionsCompleted >= 3) hero.badges.push(HERO_BADGES[0]); // Racha de 3
+    if (hero.xp >= 100) hero.badges.push(HERO_BADGES[1]); // Centurión
+    if (hero.missionsCompleted >= 1) hero.badges.push(HERO_BADGES[2]); // Pionero AEC
+    if (hero.missionsPending === 0 && hero.missionsCompleted > 0) hero.badges.push(HERO_BADGES[5]); // Escudo
   });
 
-  // Sort by active+pending missions first (workload), then XP
   return Array.from(heroMap.values()).sort((a, b) => {
     const aActive = a.missionsActive + a.missionsPending;
     const bActive = b.missionsActive + b.missionsPending;
@@ -83,11 +85,37 @@ export function buildDistrictProgress(missions: Mission[]): DistrictProgress[] {
     .sort((a, b) => b.progress - a.progress);
 }
 
+export function buildProjects(missions: Mission[]): Project[] {
+  const projectMap = new Map<string, { missions: Mission[]; buckets: Set<string> }>();
+  
+  missions.forEach(m => {
+    if (!projectMap.has(m.district)) {
+      projectMap.set(m.district, { missions: [], buckets: new Set() });
+    }
+    const p = projectMap.get(m.district)!;
+    p.missions.push(m);
+  });
+
+  const PROJECT_ICONS = ['🏗️', '🏢', '🌳', '🏘️', '🏛️', '🌆', '🏠', '⚙️'];
+
+  return Array.from(projectMap.entries()).map(([name, data], i) => {
+    const completed = data.missions.filter(m => m.status === 'completada').length;
+    const total = data.missions.length;
+    return {
+      name,
+      icon: PROJECT_ICONS[i % PROJECT_ICONS.length],
+      missionCount: total,
+      completedCount: completed,
+      progress: total > 0 ? Math.round((completed / total) * 100) : 0,
+      buckets: Array.from(data.buckets),
+    };
+  });
+}
+
 export function parseCSV(text: string): Mission[] {
   const lines = text.split('\n').filter(l => l.trim());
   if (lines.length < 2) return [];
 
-  // Auto-detect delimiter: semicolon, tab, or comma
   const firstLine = lines[0];
   let delimiter = ',';
   if (firstLine.split(';').length > firstLine.split(',').length) delimiter = ';';
@@ -111,10 +139,8 @@ export function parseCSV(text: string): Mission[] {
   const findCol = (keywords: string[]) =>
     headers.findIndex(h => keywords.some(k => h.includes(k)));
 
-  // Support both English (Planner export) and Spanish column names
   const titleIdx = findCol(['task name', 'nombre de la tarea', 'nombre', 'tarea', 'title', 'mision']);
   const assigneeIdx = findCol(['assigned to', 'asignado a', 'asignado', 'responsable', 'assignee']);
-  // "Etiqueta" / "Labels" = nombre del proyecto; fallback a "Bucket"
   const labelIdx = findCol(['labels', 'etiqueta', 'etiquetas', 'label']);
   const bucketIdx = findCol(['bucket', 'bucket name', 'cubo', 'distrito', 'proyecto', 'project']);
   const districtIdx = labelIdx >= 0 ? labelIdx : bucketIdx;
@@ -134,7 +160,6 @@ export function parseCSV(text: string): Mission[] {
     const priority = mapPriority(rawPriority);
     const percent = parseInt(rawPercent.replace('%', '')) || 0;
 
-    // Planner "Progress" values: "Not started", "In progress", "Completed"
     let status = mapStatus(rawStatus);
     if (percent === 100 && status !== 'completada') status = 'completada';
 
@@ -157,16 +182,13 @@ export function parseCSV(text: string): Mission[] {
 
 function parseDate(val?: string): string {
   if (!val) return new Date().toISOString().split('T')[0];
-  // Try ISO format first
   if (/^\d{4}-\d{2}-\d{2}/.test(val)) return val.split('T')[0];
-  // Try DD/MM/YYYY or MM/DD/YYYY
   const parts = val.split(/[\/\-\.]/);
   if (parts.length === 3) {
     const [a, b, c] = parts.map(Number);
     if (c > 100) return `${c}-${String(b).padStart(2,'0')}-${String(a).padStart(2,'0')}`;
     if (a > 100) return `${a}-${String(b).padStart(2,'0')}-${String(c).padStart(2,'0')}`;
   }
-  // Fallback: try native Date
   const d = new Date(val);
   return isNaN(d.getTime()) ? new Date().toISOString().split('T')[0] : d.toISOString().split('T')[0];
 }
